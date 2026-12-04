@@ -17,7 +17,7 @@
 		Window:CreateConfigSection(Tab)
 		Window:SetSize(width, height)
 		Window:SetTheme("Sikat" | "Glacier" | "Crimson" | "Violet" | "Jade")
-		Window:SetTransparency(0 .. 0.35)
+		Window:SetTransparency(0 .. 0.15)
 		Library:Notify({ Title, Content, Duration })
 		Library:GetConfigs()
 		Library:SaveConfig(name)
@@ -1774,55 +1774,144 @@ function Window:_build(opts)
 		Parent = root,
 	})
 
-	-- Floating logo button
+	-- Floating logo button: an accent-gradient badge with a glossy top, a soft
+	-- halo and a dark "S". No more plain letter with an outline; it still keeps
+	-- the S mark and the drag-to-reopen behaviour.
 	local logoButton = create("Frame", {
 		Name = "FloatingLogo",
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 20, 1, -90),
-		Size = UDim2.fromOffset(44, 44),
-		BackgroundColor3 = Theme.Card,
+		Size = UDim2.fromOffset(56, 56),
+		BackgroundColor3 = Library._accent or Theme.Accent,
+		BackgroundTransparency = 0.9,
 		BorderSizePixel = 0,
 		Visible = false,
 		ZIndex = 30,
 		Parent = gui,
 	})
 	self.LogoButton = logoButton
-	addCorner(logoButton, 10)
-	local logoStroke = addStroke(logoButton, Library._accent or Theme.Accent, 1.5, 0.15)
-	bindTheme(logoButton, "BackgroundColor3", "Card")
-	bindTheme(logoStroke, "Color", "Accent")
+	addCorner(logoButton, 19)
+	bindTheme(logoButton, "BackgroundColor3", "Accent")
 	self.LogoScale = create("UIScale", { Parent = logoButton, Scale = 1 })
+
+	-- Depth: the badge floats slightly above its own shadow.
+	create("Frame", {
+		Name = "Shadow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 3),
+		Size = UDim2.fromOffset(48, 48),
+		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+		BackgroundTransparency = 0.6,
+		BorderSizePixel = 0,
+		ZIndex = 30,
+		Parent = logoButton,
+	})
+	addCorner(logoButton.Shadow, 15)
+
+	local logoBadge = create("Frame", {
+		Name = "Badge",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(48, 48),
+		BackgroundColor3 = accentColor(),
+		BorderSizePixel = 0,
+		ZIndex = 31,
+		Parent = logoButton,
+	})
+	addCorner(logoBadge, 15)
+	addAccentGradient(logoBadge, 45)
+	local logoBadgeStroke = addStroke(logoBadge, Theme.Main, 1.5, 0.45)
+	logoBadgeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+	-- Glossy highlight across the top half of the badge.
+	local gloss = create("Frame", {
+		Name = "Gloss",
+		Position = UDim2.new(0, 2, 0, 2),
+		Size = UDim2.new(1, -4, 0, 22),
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundTransparency = 0.9,
+		BorderSizePixel = 0,
+		ZIndex = 32,
+		Parent = logoBadge,
+	})
+	addCorner(gloss, 12)
+	create("UIGradient", {
+		Rotation = 90,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Parent = gloss,
+	})
 
 	if hasLogo then
 		create("ImageLabel", {
 			Name = "Logo",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.new(1, -12, 1, -12),
+			Size = UDim2.new(1, -14, 1, -14),
 			BackgroundTransparency = 1,
 			Image = self.Logo,
-			Parent = logoButton,
+			ZIndex = 33,
+			Parent = logoBadge,
 		})
 	else
 		mkLabel({
-			Parent = logoButton,
-			Size = UDim2.fromScale(1, 1),
+			Parent = logoBadge,
+			Position = UDim2.new(0, 0, 0, 1),
+			Size = UDim2.new(1, 0, 1, 0),
 			Text = string.upper(string.sub(self.Title, 1, 1)),
 			Font = Theme.FontTitle,
-			TextSize = 18,
-			TextColor3 = Theme.Text,
+			TextSize = 26,
+			TextColor3 = Color3.fromRGB(0, 0, 0),
+			TextTransparency = 0.75,
 			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 33,
+		})
+		mkLabel({
+			Parent = logoBadge,
+			Size = UDim2.new(1, 0, 1, 0),
+			Text = string.upper(string.sub(self.Title, 1, 1)),
+			Font = Theme.FontTitle,
+			TextSize = 26,
+			TextColor3 = Theme.Main,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 34,
 		})
 	end
 
-	connect(logoButton.MouseEnter, function()
-		tween(logoButton, TWEEN_INFO.Fast, { BackgroundColor3 = Theme.CardHover })
+	local function setLogoHover(on)
+		tween(logoButton, TWEEN_INFO.Fast, {
+			BackgroundTransparency = on and 0.75 or 0.9,
+		})
+		tween(logoBadgeStroke, TWEEN_INFO.Fast, {
+			Transparency = on and 0.15 or 0.45,
+		})
+		if self.LogoScale and self.LogoScale.Parent then
+			tween(self.LogoScale, TWEEN_INFO.Fast, { Scale = on and 1.07 or 1 })
+		end
+	end
+
+	-- The badge/letter cover the frame, and MouseEnter does not bubble, so the
+	-- topmost child is a transparent hit layer that owns hover + drag + click.
+	local logoHit = create("Frame", {
+		Name = "Hit",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Active = true,
+		ZIndex = 40,
+		Parent = logoButton,
+	})
+
+	connect(logoHit.MouseEnter, function()
+		setLogoHover(true)
 	end)
-	connect(logoButton.MouseLeave, function()
-		tween(logoButton, TWEEN_INFO.Fast, { BackgroundColor3 = Theme.Card })
+	connect(logoHit.MouseLeave, function()
+		setLogoHover(false)
 	end)
 
-	makeDraggable(logoButton, logoButton, function()
+	makeDraggable(logoHit, logoButton, function()
 		self:_pulseLogo()
 		task.delay(0.1, function()
 			if not Library._destroyed then
