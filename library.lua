@@ -1379,23 +1379,29 @@ function Window:_build(opts)
 	local titleLabel = mkLabel({
 		Name = "Title",
 		Parent = topBar,
-		Position = UDim2.new(0, textX, 0, 7),
-		Size = UDim2.new(1, -textX - 80, 0, 16),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, textX, 0.5, 0),
+		Size = UDim2.new(0.6, -textX, 0, 22),
 		Text = self.Title,
 		Font = Theme.FontTitle,
-		TextSize = 13,
+		TextSize = 17,
 		TextColor3 = Theme.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
+	-- Game name sits on the right, next to the window controls, so the title
+	-- on the left has room to be larger.
 	local subTitleLabel = mkLabel({
 		Name = "SubTitle",
 		Parent = topBar,
-		Position = UDim2.new(0, textX, 0, 22),
-		Size = UDim2.new(1, -textX - 80, 0, 12),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -74, 0.5, 0),
+		Size = UDim2.new(0.4, -78, 0, 16),
 		Text = self.SubTitle,
 		Font = Theme.FontBody,
-		TextSize = 10,
+		TextSize = 11,
 		TextColor3 = Theme.Muted,
+		TextXAlignment = Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	self.TitleLabel = titleLabel
@@ -1406,7 +1412,7 @@ function Window:_build(opts)
 	local minimizeButton = mkButton({
 		Parent = topBar,
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -58, 0.5, 0),
+		Position = UDim2.new(1, -42, 0.5, 0),
 		Size = UDim2.fromOffset(24, 24),
 		Text = "",
 	})
@@ -1422,7 +1428,7 @@ function Window:_build(opts)
 	local closeButton = mkButton({
 		Parent = topBar,
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -32, 0.5, 0),
+		Position = UDim2.new(1, -12, 0.5, 0),
 		Size = UDim2.fromOffset(24, 24),
 		Text = "",
 	})
@@ -1883,6 +1889,13 @@ function Window:_updateFit()
 	if not self.FitScale or not self.FitScale.Parent or not self.Root then
 		return
 	end
+	-- Auto-fit only before the user touches the resize grip. Shrinking the
+	-- window with UIScale rasterises the whole UI at a smaller size and makes
+	-- text look blurry, so a manual resize always stays at 1:1.
+	if self._userResized then
+		self.FitScale.Scale = 1
+		return
+	end
 	local camera = workspace.CurrentCamera
 	local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
 	local w = math.max(self._width or Theme.WindowWidth, 1)
@@ -1897,23 +1910,36 @@ function Window:_applyResize(delta)
 	if not state or not self.Root then
 		return
 	end
+	self._userResized = true
+	local camera = workspace.CurrentCamera
+	local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
 	local s = (self.FitScale and self.FitScale.Scale) or 1
 	if s <= 0.05 then
 		s = 1
 	end
 	local d = delta / s
-	local newW = clamp(state.size.X + d.X, self._minWidth, self._maxWidth)
-	local newH = clamp(state.size.Y + d.Y, self._minHeight, self._maxHeight)
+	-- Cap against the viewport at 1:1 instead of scaling the UI down, so
+	-- dragging bigger never blurs the text.
+	local maxW = math.min(self._maxWidth, math.max(self._minWidth, viewport.X - 24))
+	local maxH = math.min(self._maxHeight, math.max(self._minHeight, viewport.Y - 24))
+	local newW = clamp(state.size.X + d.X, self._minWidth, maxW)
+	local newH = clamp(state.size.Y + d.Y, self._minHeight, maxH)
 	self._width = newW
 	self._height = newH
+	self.FitScale.Scale = 1
 	self.Root.Size = UDim2.fromOffset(newW, newH)
 	-- Keep the top-left corner where it was while the bottom-right follows the cursor.
-	self.Root.Position = UDim2.new(
-		0.5,
-		state.pos.X + (newW - state.size.X) * s / 2,
-		0.5,
-		state.pos.Y + (newH - state.size.Y) * s / 2
-	)
+	local x = state.pos.X + (newW - state.size.X * s) / 2
+	local y = state.pos.Y + (newH - state.size.Y * s) / 2
+	-- Then nudge the window back inside the viewport if the drag would
+	-- otherwise push it off the right/bottom edge.
+	local minX = (newW - viewport.X) / 2 + 12
+	local maxX = (viewport.X - newW) / 2 - 12
+	local minY = (newH - viewport.Y) / 2 + 12
+	local maxY = (viewport.Y - newH) / 2 - 12
+	x = clamp(x, math.min(minX, maxX), math.max(minX, maxX))
+	y = clamp(y, math.min(minY, maxY), math.max(minY, maxY))
+	self.Root.Position = UDim2.new(0.5, x, 0.5, y)
 end
 
 function Window:_pulseLogo()
